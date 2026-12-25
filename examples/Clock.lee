@@ -1,5 +1,5 @@
 -- Lee pushes updates to the page on a timer: a clock (UTC) and a stopwatch.
--- Build: sh scripts/build.sh examples/Clock.lee && ./build/Clock
+-- Run: lee run examples/Clock.lee   (or: lee build -o build/Clock examples/Clock.lee && ./build/Clock)
 --
 -- `GUI.runWith`'s step returns how long to wait (`some ms`): it is called again when that time runs
 -- out, or earlier after a command. Each call writes the time into the page with `GUI.eval`.

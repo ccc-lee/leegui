@@ -1,5 +1,5 @@
 -- Controlling the window from Lee: its title, its size, closing it.
--- Build: sh scripts/build.sh examples/Window.lee && ./build/Window
+-- Run: lee run examples/Window.lee   (or: lee build -o build/Window examples/Window.lee && ./build/Window)
 import GUI
 
 def page : String :=

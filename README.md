@@ -8,19 +8,29 @@ over the OS's own WebView (WebKit on macOS); Lee owns the page and all applicati
 
 ## Quick start
 
-macOS, with the Command Line Tools, Rust and `lee` (1.4.12 or later) installed:
+macOS, with the Command Line Tools, Rust and `lee` (1.4.14 or later) installed:
 
 ```bash
-sh native/build.sh                                  # once: the Rust (Tauri) static library
-sh scripts/build.sh examples/Hello.lee && ./build/Hello
+sh native/build.sh                # once: the Rust (Tauri) static library and dylib
+lee run examples/Hello.lee        # on the VM
 ```
+
+or as a native program:
+
+```bash
+lee build -o build/Hello examples/Hello.lee && ./build/Hello
+```
+
+`lee build` and `lee run` pick up the native library by themselves from the `[ffi]` section of `lee.toml`, and so does a
+project that depends on leegui (`lee add leegui --path …`, then `lee build`).
 
 The window shows a counter (−1, +1, reset: each click is computed in Lee) and a greeting that Lee writes into the page
 with `GUI.eval`. When the window closes, the program prints the final count and exits.
 
 ## Examples
 
-Build any of them with `sh scripts/build.sh examples/NAME.lee` and run `./build/NAME` from the repository root. The set
+Run any of them from the repository root with `lee run examples/NAME.lee`, or build it with
+`lee build -o build/NAME examples/NAME.lee`. The set
 follows the [Tauri examples](https://github.com/tauri-apps/tauri/tree/dev/examples) where a single window allows it.
 
 | Example | Shows | Tauri counterpart |
@@ -37,10 +47,12 @@ follows the [Tauri examples](https://github.com/tauri-apps/tauri/tree/dev/exampl
 ## Tests
 
 ```bash
-sh tests/examples.sh            # every example, driven by tests/ui/NAME.js; or: sh tests/examples.sh Todo Notes
+sh tests/examples.sh            # every example as a native program, driven by tests/ui/NAME.js
+sh tests/examples.sh --vm       # the same on the VM (lee run)
+sh tests/examples.sh Todo Notes # some of them
 ```
 
-Each example is built and started with `LEEGUI_TEST_JS` set to `tests/ui/NAME.js`. The native layer runs that script
+Each example is built (or run with `lee run`) and started with `LEEGUI_TEST_JS` set to `tests/ui/NAME.js`. The native layer runs that script
 in the page once it has loaded; the script clicks and types like a user, then calls `leeguiTestDone(text)`, which
 prints `test: text` and closes the window. The test passes when the printed lines match `tests/ui/NAME.expect`. A
 desktop session is needed (the windows really open).
@@ -111,12 +123,12 @@ WebView has its own thread. A timer is a step that returns `some ms` (`examples/
 
 - `native/` is the Rust crate `leegui_native`, built as a static library with C functions: `leegui_open`,
   `leegui_next`, `leegui_poll`, `leegui_reply`, `leegui_eval`, `leegui_set_title`, `leegui_set_size`, `leegui_close`,
-  and the entry point `leegui_entry`.
-  `src/GUI.lee` declares them with `@[extern_c]` (strings in and out).
-- **Threads.** On macOS the window's event loop must run on the process's main thread, but a Lee program runs `main` on
-  a second thread. So `scripts/build.sh` links the program with `-Wl,-e,_leegui_entry`: `leegui_entry` starts the
-  program's C `main` on a new thread and keeps the main thread for Tauri, which waits until Lee calls `GUI.run`. The
-  process exits when the Lee `main` returns.
+  and Lee's main-thread hook `lee_platform_main`; also as a dylib, for `lee run`. `src/GUI.lee` declares them with
+  `@[extern_c]` (strings in and out).
+- **Threads.** On macOS the window's event loop must run on the process's main thread. Lee (1.4.14 and later) calls a
+  library's `lee_platform_main(argc, argv, run_lee)` on the main thread, in native programs and on the VM: leegui's
+  runs the Lee program (`run_lee`) on another thread and keeps the main thread for Tauri, which waits until Lee calls
+  `GUI.run`. When the Lee `main` returns, the event loop ends and the process exits normally.
 - **No callbacks.** Lee pulls events instead of being called back: `GUI.run` loops on `leegui_next` (or
   `leegui_poll` with a time limit, for `runWith`), which blocks
   until JavaScript sends a command (`leeCall` → the Tauri command `lee_call`) or the window closes; `leegui_reply`
@@ -125,8 +137,8 @@ WebView has its own thread. A timer is a step that returns `some ms` (`examples/
 - The page is served as `leegui://localhost/`; other paths are files of the assets directory (no `..`, no
   absolute paths).
 
-What Lee itself would need to make this simpler (a main-thread hook, `lee run` support, link flags in `lee.toml`) is in
-[doc/lee-requests.md](doc/lee-requests.md).
+What leegui asked of Lee, and what Lee has done (the main-thread hook, `lee run` support and `[ffi]` in `lee.toml` came
+in 1.4.14), is in [doc/lee-requests.md](doc/lee-requests.md).
 
 ## Layout
 
@@ -134,20 +146,19 @@ What Lee itself would need to make this simpler (a main-thread hook, `lee run` s
 src/GUI.lee              the Lee API: Window, run, runWith, runJson, eval, setTitle, setSize, close, helpers, Native
 examples/                Hello, Progress, Todo, Assets (+ assets/), Clock, Notes, Window, Splash
 tests/examples.sh        runs every example with its tests/ui/NAME.js and checks tests/ui/NAME.expect
-scripts/build.sh         builds a Lee program with the static library and the entry point
+lee.toml                 the package, and [ffi]: the native library for lee build / lee run
 native/
   Cargo.toml, build.rs   Rust crate `leegui_native` (staticlib)
   tauri.conf.json        Tauri config (withGlobalTauri)
-  src/lib.rs             window, leegui:// scheme, JS → Lee command queue, C ABI, leegui_entry, test hook
-  build.sh               builds the library and target/release/link-flags.txt
+  src/lib.rs             window, leegui:// scheme, JS → Lee command queue, C ABI, lee_platform_main, test hook
+  build.sh               builds the static library, the dylib and target/release/link-flags.txt
   dist/, icons/          Tauri's frontend directory and icon
 doc/lee-requests.md      requests to Lee
 ```
 
 ## Limitations
 
-- macOS only for now (Linux would need WebKitGTK and a portable replacement for `-e`).
-- Native builds only: `lee run` (the VM) cannot open a window (see `doc/lee-requests.md` #2).
+- macOS only for now (Linux would need WebKitGTK and its own `[ffi]` libraries).
 - One window per program; no native menus, file dialogs or notifications yet.
 - Handlers and steps run on the Lee thread one at a time: long work must be cut into slices (see Background work), or
   it delays the next command (the page itself stays responsive).

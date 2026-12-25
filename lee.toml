@@ -1,5 +1,12 @@
 [package]
 name = "leegui"
-version = "0.2.0"
+version = "0.3.0"
 description = "Desktop GUI for Lee: a Rust/Tauri window over the system WebView, driven by Lee"
 main = "src/GUI.lee"
+
+# Built by `sh native/build.sh`. `build` goes to the C compiler of `lee build` (the static library and the
+# macOS frameworks it needs, listed in native/target/release/link-flags.txt); `run` is loaded by `lee run`
+# and `lee test`. Projects that depend on leegui get both.
+[ffi]
+build = ["native/target/release/libleegui_native.a", "-Wl,-u,_lee_platform_main", "-framework", "WebKit", "-framework", "ApplicationServices", "-framework", "CoreGraphics", "-framework", "Carbon", "-framework", "CoreVideo", "-framework", "CoreFoundation", "-framework", "AppKit", "-framework", "QuartzCore", "-framework", "Foundation", "-liconv", "-lobjc"]
+run = ["native/target/release/libleegui_native.dylib"]

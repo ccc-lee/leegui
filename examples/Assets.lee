@@ -1,6 +1,6 @@
 -- A page made of files (HTML, CSS, JavaScript, SVG) in an assets directory, and a resource file read
 -- by Lee. Run it from the repository root, where the relative paths point.
--- Build: sh scripts/build.sh examples/Assets.lee && ./build/Assets
+-- Run: lee run examples/Assets.lee   (or: lee build -o build/Assets examples/Assets.lee && ./build/Assets)
 import GUI
 
 def dir : String := "examples/assets"

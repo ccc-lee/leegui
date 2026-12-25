@@ -1,5 +1,5 @@
 -- A small note editor: Lee reads, writes, lists and deletes text files for the page.
--- Build: sh scripts/build.sh examples/Notes.lee && ./build/Notes   (notes go to build/notes-data/)
+-- Run: lee run examples/Notes.lee   (or: lee build -o build/Notes examples/Notes.lee && ./build/Notes)   (notes go to build/notes-data/)
 --
 -- The page can only ask for note names; Lee checks each name (letters, digits, `-`, `_`, a `.txt`
 -- ending) before it touches the disk. Handlers must validate what JavaScript sends.

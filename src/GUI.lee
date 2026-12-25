@@ -10,9 +10,9 @@ A native window (Rust/Tauri over the system WebView, `native/`) whose page and l
 - `GUI.runJson` is the same with JSON values (`leeJson(cmd, arg)` in the page).
 - `GUI.runWith` also takes a `step`: long work done in slices, or a timer, between commands.
 
-Programs that use this module are built with the static library `native/target/release/libleegui_native.a`
-and the entry point `leegui_entry` (see `scripts/build.sh`): the window needs the process's main thread,
-so the library keeps it and runs the Lee program on another. -/
+Run `sh native/build.sh` once; then `lee build` and `lee run` link the native library by themselves
+(`[ffi]` in `lee.toml`). The window needs the process's main thread: the library's `lee_platform_main`
+keeps it and runs the Lee program on another (Lee 1.4.14 or later). -/
 
 namespace GUI
 
@@ -21,7 +21,7 @@ namespace GUI
 namespace Native
 
 /-- Opens the window and waits until it exists: 0 on success, 1 if one was already opened, 2 if it
-failed, 3 if the program was not linked with `leegui_entry`. -/
+failed, 3 if Lee did not call the library's `lee_platform_main`. -/
 @[extern_c "leegui_open"]
 opaque openWindow (title html assets : String) : IO UInt64
 
@@ -131,7 +131,7 @@ partial def serveWith (handler : String → String → IO String) (step : IO Wai
 def openWindow (w : Window) : IO Unit := do
   let rc ← Native.openWindow w.title w.html w.assets
   if rc == 3 then
-    IO.throw (IO.userError "GUI.run: link the program with leegui_entry (see scripts/build.sh)")
+    IO.throw (IO.userError "GUI.run: no GUI thread: needs Lee 1.4.14+ and the [ffi] libraries of leegui's lee.toml")
   else if rc == 1 then
     IO.throw (IO.userError "GUI.run: only one window per program")
   else if rc != 0 then

@@ -1,5 +1,5 @@
 -- A to-do list: application state kept in Lee, commands with JSON arguments and answers.
--- Build: sh scripts/build.sh examples/Todo.lee && ./build/Todo
+-- Run: lee run examples/Todo.lee   (or: lee build -o build/Todo examples/Todo.lee && ./build/Todo)
 --
 -- The page calls `leeJson(cmd, arg)`; Lee keeps the list in an `IO.Ref` and answers every command
 -- with the whole list (or `{"error": …}`), which the page renders.

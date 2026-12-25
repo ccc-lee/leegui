@@ -7,18 +7,27 @@ WebView（macOS 上是 WebKit）；頁面內容與所有應用邏輯都由 Lee �
 
 ## 快速開始
 
-macOS，需要 Command Line Tools、Rust 與 `lee`（1.4.12 以上）：
+macOS，需要 Command Line Tools、Rust 與 `lee`（1.4.14 以上）：
 
 ```bash
-sh native/build.sh                                  # 只需一次：Rust（Tauri）靜態函式庫
-sh scripts/build.sh examples/Hello.lee && ./build/Hello
+sh native/build.sh                # 只需一次：Rust（Tauri）靜態函式庫與 dylib
+lee run examples/Hello.lee        # 在 VM 上執行
 ```
+
+或建成原生程式：
+
+```bash
+lee build -o build/Hello examples/Hello.lee && ./build/Hello
+```
+
+`lee build` 與 `lee run` 會自己從 `lee.toml` 的 `[ffi]` 區段找到原生函式庫；依賴 leegui 的專案也一樣（`lee add leegui --path …`
+之後直接 `lee build`）。
 
 視窗裡有一個計數器（−1、+1、reset：每次點擊都由 Lee 計算），以及由 Lee 透過 `GUI.eval` 寫進頁面的問候。關閉視窗後，程式印出最後的計數並結束。
 
 ## 範例
 
-以 `sh scripts/build.sh examples/NAME.lee` 建置任一個，在 repository 根目錄執行 `./build/NAME`。範例集參考
+在 repository 根目錄以 `lee run examples/NAME.lee` 執行任一個，或以 `lee build -o build/NAME examples/NAME.lee` 建置。範例集參考
 [Tauri 的範例](https://github.com/tauri-apps/tauri/tree/dev/examples)，挑單一視窗做得到的。
 
 | 範例 | 示範 | 對應的 Tauri 範例 |
@@ -35,10 +44,12 @@ sh scripts/build.sh examples/Hello.lee && ./build/Hello
 ## 測試
 
 ```bash
-sh tests/examples.sh            # 所有範例，由 tests/ui/NAME.js 操作；或 sh tests/examples.sh Todo Notes
+sh tests/examples.sh            # 所有範例的原生程式，由 tests/ui/NAME.js 操作
+sh tests/examples.sh --vm       # 同上，在 VM 上（lee run）
+sh tests/examples.sh Todo Notes # 只跑其中幾個
 ```
 
-每個範例建置後以 `LEEGUI_TEST_JS` 設為 `tests/ui/NAME.js` 啟動。原生層在頁面載入後執行這段腳本；腳本像使用者一樣點擊、
+每個範例建置（或以 `lee run`）後以 `LEEGUI_TEST_JS` 設為 `tests/ui/NAME.js` 啟動。原生層在頁面載入後執行這段腳本；腳本像使用者一樣點擊、
 輸入，最後呼叫 `leeguiTestDone(text)`，印出 `test: text` 並關閉視窗。印出的行與 `tests/ui/NAME.expect` 相同就通過。
 需要桌面環境（視窗會真的開啟）。
 
@@ -107,16 +118,16 @@ GUI.runWith window handler step
 ## 運作方式
 
 - `native/` 是 Rust crate `leegui_native`，編成靜態函式庫，提供 C 函數 `leegui_open`、`leegui_next`、`leegui_poll`、
-  `leegui_reply`、`leegui_eval`、`leegui_set_title`、`leegui_set_size`、`leegui_close` 與入口 `leegui_entry`。`src/GUI.lee` 以 `@[extern_c]` 宣告它們（字串雙向傳遞）。
-- **執行緒。** macOS 的視窗事件迴圈必須在行程的主執行緒，但 Lee 程式的 `main` 跑在另一條執行緒。因此
-  `scripts/build.sh` 以 `-Wl,-e,_leegui_entry` 連結程式：`leegui_entry` 在新執行緒啟動程式的 C `main`，主執行緒留給
-  Tauri，等到 Lee 呼叫 `GUI.run` 才開視窗。Lee 的 `main` 回傳時行程結束。
+  `leegui_reply`、`leegui_eval`、`leegui_set_title`、`leegui_set_size`、`leegui_close` 與 Lee 的主執行緒掛鉤 `lee_platform_main`；也編成 dylib 給 `lee run` 用。`src/GUI.lee` 以 `@[extern_c]` 宣告它們（字串雙向傳遞）。
+- **執行緒。** macOS 的視窗事件迴圈必須在行程的主執行緒。Lee（1.4.14 起）在主執行緒呼叫函式庫的
+  `lee_platform_main(argc, argv, run_lee)`，原生程式與 VM 都一樣：leegui 的版本在另一條執行緒執行 Lee 程式（`run_lee`），
+  主執行緒留給 Tauri，等到 Lee 呼叫 `GUI.run` 才開視窗。Lee 的 `main` 回傳時事件迴圈結束，行程正常結束。
 - **不需要回呼。** Lee 主動拉取事件：`GUI.run` 反覆呼叫 `leegui_next`（`runWith` 用有時限的 `leegui_poll`），它阻塞到 JavaScript 送來命令（`leeCall` →
   Tauri 命令 `lee_call`）或視窗關閉；`leegui_reply` 以 handler 的字串完成 `leeCall` 的 promise。handler 與它的狀態都是
   `main` 裡普通的 Lee 值。
 - 頁面以 `leegui://localhost/` 提供；其他路徑是資源目錄裡的檔案（不接受 `..` 與絕對路徑）。
 
-需要 Lee 本身提供、能讓這些更簡單的東西（主執行緒掛鉤、`lee run` 支援、`lee.toml` 裡的連結參數）列在
+leegui 對 Lee 的需求與處理情形（主執行緒掛鉤、`lee run` 支援、`lee.toml` 的 `[ffi]` 已在 1.4.14 完成）列在
 [doc/lee-requests.md](doc/lee-requests.md)。
 
 ## 目錄
@@ -125,20 +136,19 @@ GUI.runWith window handler step
 src/GUI.lee              Lee API：Window、run、runWith、runJson、eval、setTitle、setSize、close、輔助函數、Native
 examples/                Hello、Progress、Todo、Assets（+ assets/）、Clock、Notes、Window、Splash
 tests/examples.sh        以 tests/ui/NAME.js 執行每個範例，比對 tests/ui/NAME.expect
-scripts/build.sh         以靜態函式庫與入口建置 Lee 程式
+lee.toml                 套件，以及 [ffi]：lee build／lee run 用的原生函式庫
 native/
   Cargo.toml, build.rs   Rust crate `leegui_native`（staticlib）
   tauri.conf.json        Tauri 設定（withGlobalTauri）
-  src/lib.rs             視窗、leegui:// scheme、JS → Lee 命令佇列、C ABI、leegui_entry、測試掛鉤
-  build.sh               建置函式庫與 target/release/link-flags.txt
+  src/lib.rs             視窗、leegui:// scheme、JS → Lee 命令佇列、C ABI、lee_platform_main、測試掛鉤
+  build.sh               建置靜態函式庫、dylib 與 target/release/link-flags.txt
   dist/, icons/          Tauri 的前端目錄與圖示
 doc/lee-requests.md      對 Lee 的需求
 ```
 
 ## 限制
 
-- 目前只支援 macOS（Linux 需要 WebKitGTK，以及取代 `-e` 的可攜做法）。
-- 只支援原生建置：`lee run`（VM）不能開視窗（見 `doc/lee-requests.md` #2）。
+- 目前只支援 macOS（Linux 需要 WebKitGTK 與它自己的 `[ffi]` 函式庫）。
 - 每個程式一個視窗；尚無原生選單、檔案對話框與通知。
 - handler 與 step 在 Lee 的執行緒上逐一執行：長時間的工作必須分段（見「背景工作」），否則會延遲下一個命令（頁面本身仍可回應）。
 - JavaScript 可以送任何命令字串：handler 必須檢查輸入。CSP 為 `null`；只提供本機的 `leegui://` 內容。

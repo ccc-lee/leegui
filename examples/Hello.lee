@@ -1,5 +1,5 @@
 -- A counter and a greeting: JavaScript → Lee with `leeCall`, Lee → JavaScript with `GUI.eval`.
--- Build: sh scripts/build.sh examples/Hello.lee && ./build/Hello
+-- Run: lee run examples/Hello.lee   (or: lee build -o build/Hello examples/Hello.lee && ./build/Hello)
 import GUI
 
 def page : String :=

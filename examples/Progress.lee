@@ -1,5 +1,5 @@
 -- Background work with a progress bar: count the primes up to N without freezing the window.
--- Build: sh scripts/build.sh examples/Progress.lee && ./build/Progress
+-- Run: lee run examples/Progress.lee   (or: lee build -o build/Progress examples/Progress.lee && ./build/Progress)
 --
 -- The work runs in slices through `GUI.runWith`'s step: each step tests the next block of numbers,
 -- pushes the progress to the page with `GUI.eval`, and asks to be called again at once (`some 0`).

@@ -1,6 +1,6 @@
 -- A splash screen while the program gets ready: the window opens at once with a loading page, Lee
 -- builds a table of primes in slices (pushing its progress), then swaps in the real page.
--- Build: sh scripts/build.sh examples/Splash.lee && ./build/Splash
+-- Run: lee run examples/Splash.lee   (or: lee build -o build/Splash examples/Splash.lee && ./build/Splash)
 import GUI
 
 def page : String :=
@@ -33,10 +33,10 @@ $('ask').onclick = async () => { $('answer').textContent = await leeCall('prime'
 </script></body></html>"
 
 /-- The size of the table. -/
-def limit : Nat := 2000000
+def limit : Nat := 500000
 
 /-- Numbers sieved per step. -/
-def slice : Nat := 100000
+def slice : Nat := 25000
 
 /-- Crosses out the multiples of `p` in `[lo, hi)`. -/
 partial def crossOut (a : Array Bool) (p m hi : Nat) : Array Bool :=
