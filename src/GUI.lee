@@ -1,3 +1,5 @@
+import Std.Json
+
 /-! # GUI: desktop windows for Lee
 
 A native window (Rust/Tauri over the system WebView, `native/`) whose page and logic belong to Lee.
@@ -5,6 +7,8 @@ A native window (Rust/Tauri over the system WebView, `native/`) whose page and l
 - The page is an HTML string; files of an optional assets directory are served next to it.
 - JavaScript sends commands with `leeCall(cmd, arg)`; the Lee handler answers each with a string.
 - `GUI.eval js` runs JavaScript in the page.
+- `GUI.runJson` is the same with JSON values (`leeJson(cmd, arg)` in the page).
+- `GUI.runWith` also takes a `step`: long work done in slices, or a timer, between commands.
 
 Programs that use this module are built with the static library `native/target/release/libleegui_native.a`
 and the entry point `leegui_entry` (see `scripts/build.sh`): the window needs the process's main thread,
@@ -28,6 +32,18 @@ opaque next : IO String
 /-- Answers the command `next` returned last. -/
 @[extern_c "leegui_reply"]
 opaque reply (text : String) : IO Unit
+
+/-- As `next`, but waits at most `ms` milliseconds (0: only looks); `""` when nothing came. -/
+@[extern_c "leegui_poll"]
+opaque poll (ms : UInt64) : IO String
+
+/-- Sets the window title: 0 on success, 1 without a window. -/
+@[extern_c "leegui_set_title"]
+opaque setTitle (title : String) : IO UInt64
+
+/-- Sets the window's inner size in logical pixels: 0 on success, 1 without a window. -/
+@[extern_c "leegui_set_size"]
+opaque setSize (width height : UInt64) : IO UInt64
 
 /-- Runs JavaScript in the page: 0 on success, 1 without a window, 2 on failure. -/
 @[extern_c "leegui_eval"]
@@ -78,28 +94,89 @@ def close : IO Unit := do
   let _ ← Native.close
   pure ()
 
-/-- Serves commands until the window closes. -/
-partial def serve (handler : String → String → IO String) : IO Unit := do
-  let ev ← Native.next
-  if ev.startsWith "M" then
+/-- Sets the window title. -/
+def setTitle (title : String) : IO Unit := do
+  let _ ← Native.setTitle title
+  pure ()
+
+/-- Sets the window's inner size in logical pixels. -/
+def setSize (width height : Nat) : IO Unit := do
+  let _ ← Native.setSize (UInt64.ofNat width) (UInt64.ofNat height)
+  pure ()
+
+/-- What a step asks for next: `none` waits for the next command however long it takes; `some ms` calls
+the step again after `ms` milliseconds without a command (`some 0`: at once, to go on with work). -/
+abbrev Wait := Option Nat
+
+/-- Serves commands until the window closes, calling `step` after each command and whenever the wait it
+asked for runs out. -/
+partial def serveWith (handler : String → String → IO String) (step : IO Wait) (wait : Wait) :
+    IO Unit := do
+  let ev ← match wait with
+    | none => Native.next
+    | some ms => Native.poll (UInt64.ofNat ms)
+  if ev == "" then
+    let w ← step
+    serveWith handler step w
+  else if ev.startsWith "M" then
     let (cmd, arg) := parseMessage (ev.drop 1)
     let out ← handler cmd arg
     Native.reply out
-    serve handler
+    let w ← step
+    serveWith handler step w
   else
     pure ()
 
-/-- Opens the window, answers each `leeCall(cmd, arg)` from the page with `handler cmd arg`, and returns
-when the window is closed. One window per program. -/
-def run (w : Window) (handler : String → String → IO String) : IO Unit := do
+/-- Opens the window or ends the program with an error. -/
+def openWindow (w : Window) : IO Unit := do
   let rc ← Native.openWindow w.title w.html w.assets
-  if rc == 0 then
-    serve handler
-  else if rc == 3 then
+  if rc == 3 then
     IO.throw (IO.userError "GUI.run: link the program with leegui_entry (see scripts/build.sh)")
   else if rc == 1 then
     IO.throw (IO.userError "GUI.run: only one window per program")
-  else
+  else if rc != 0 then
     IO.throw (IO.userError "GUI.run: cannot open the window")
+
+/-- As `run`, with a `step` for work between commands: it runs once the window is open, after every
+command, and when the wait it returned runs out. Long work is done in slices, one per step (`some 0`
+while there is more); a timer returns `some ms`; `none` when idle. Commands (a "cancel" button, say) are
+answered between slices, so the work never blocks the page. -/
+def runWith (w : Window) (handler : String → String → IO String) (step : IO Wait) : IO Unit := do
+  openWindow w
+  let first ← step
+  serveWith handler step first
+
+/-- Opens the window, answers each `leeCall(cmd, arg)` from the page with `handler cmd arg`, and returns
+when the window is closed. One window per program. -/
+def run (w : Window) (handler : String → String → IO String) : IO Unit :=
+  runWith w handler (pure none)
+
+/-! ## The JSON protocol -/
+
+/-- The page-side helper for JSON: `await leeJson(cmd, arg)` sends `arg` as JSON and parses the answer.
+It includes `leeCallScript`. -/
+def leeJsonScript : String :=
+  leeCallScript ++
+  "async function leeJson(cmd, arg = null) {\n" ++
+  "  return JSON.parse(await leeCall(cmd, JSON.stringify(arg)));\n" ++
+  "}\n"
+
+/-- `{"error": msg}`. -/
+def jsonError (msg : String) : Json := .obj [("error", .str msg)]
+
+/-- A string handler made from a JSON one: the argument is parsed (a bad one gets `jsonError`), the
+result is compressed. -/
+def jsonHandler (handler : String → Json → IO Json) (cmd arg : String) : IO String := do
+  match Json.parse arg with
+  | .ok j => return (← handler cmd j).compress
+  | .error e => return (jsonError ("bad argument: " ++ e)).compress
+
+/-- `run` with JSON arguments and answers (`leeJson(cmd, arg)` in the page). -/
+def runJson (w : Window) (handler : String → Json → IO Json) : IO Unit :=
+  run w (jsonHandler handler)
+
+/-- `runWith` with JSON arguments and answers. -/
+def runJsonWith (w : Window) (handler : String → Json → IO Json) (step : IO Wait) : IO Unit :=
+  runWith w (jsonHandler handler) step
 
 end GUI

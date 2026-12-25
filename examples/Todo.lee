@@ -1,0 +1,99 @@
+-- A to-do list: application state kept in Lee, commands with JSON arguments and answers.
+-- Build: sh scripts/build.sh examples/Todo.lee && ./build/Todo
+--
+-- The page calls `leeJson(cmd, arg)`; Lee keeps the list in an `IO.Ref` and answers every command
+-- with the whole list (or `{"error": …}`), which the page renders.
+import GUI
+
+def page : String :=
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Todo</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:2rem auto;color:#1d2330;max-width:32rem}
+form{display:flex;gap:.5rem} input[type=text]{flex:1;font-size:1rem;padding:.4rem}
+button{font-size:1rem;padding:.35rem .8rem}
+ul{list-style:none;padding:0} li{display:flex;align-items:center;gap:.6rem;padding:.4rem 0;border-bottom:1px solid #e2e8f0}
+li span{flex:1} li.done span{text-decoration:line-through;color:#a0aec0}
+li button{border:none;background:none;color:#e53e3e;cursor:pointer}
+#error{color:#e53e3e;min-height:1.2rem} #summary{color:#4a5568}
+</style></head>
+<body><h1>To do</h1>
+<form id=\"form\"><input id=\"text\" type=\"text\" placeholder=\"What needs doing?\" autofocus><button>Add</button></form>
+<p id=\"error\"></p>
+<ul id=\"list\"></ul>
+<p><span id=\"summary\"></span> <button id=\"clear\">Clear done</button></p>
+<script>
+" ++ GUI.leeJsonScript ++ "
+const $ = (id) => document.getElementById(id);
+function render(r) {
+  if (r.error) { $('error').textContent = r.error; return; }
+  $('error').textContent = '';
+  $('list').replaceChildren(...r.items.map(it => {
+    const li = document.createElement('li'); if (it.done) li.className = 'done';
+    const box = document.createElement('input'); box.type = 'checkbox'; box.checked = it.done;
+    box.onchange = async () => render(await leeJson('toggle', { id: it.id }));
+    const span = document.createElement('span'); span.textContent = it.text;
+    const del = document.createElement('button'); del.textContent = '✕'; del.title = 'remove';
+    del.onclick = async () => render(await leeJson('remove', { id: it.id }));
+    li.append(box, span, del); return li;
+  }));
+  $('summary').textContent = `${r.left} of ${r.items.length} left`;
+}
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  render(await leeJson('add', { text: $('text').value }));
+  $('text').value = '';
+};
+$('clear').onclick = async () => render(await leeJson('clearDone'));
+leeJson('list').then(render);
+</script></body></html>"
+
+structure Item where
+  id : Nat
+  text : String
+  done : Bool
+
+def Item.toJson (it : Item) : Json :=
+  .obj [("id", .num (JsonNumber.ofNat it.id)), ("text", .str it.text), ("done", .bool it.done)]
+
+/-- The answer to every command: the items and how many are not done. -/
+def listJson (items : List Item) : Json :=
+  .obj [("items", .arr (items.map Item.toJson)),
+        ("left", .num (JsonNumber.ofNat (items.filter (fun it => !it.done)).length))]
+
+/-- The `id` field of a command's argument. -/
+def idOf (arg : Json) : Option Nat := (arg.get? "id").bind Json.getNat?
+
+def main : IO Unit := do
+  let items ← IO.mkRef ([{ id := 1, text := "Try leegui", done := true },
+                         { id := 2, text := "Write a Lee program with a window", done := false }] : List Item)
+  let nextId ← IO.mkRef 3
+  GUI.runJson { title := "leegui todo", html := page } fun cmd arg => do
+    match cmd with
+    | "list" => return listJson (← items.get)
+    | "add" =>
+      match (arg.get? "text").bind Json.getStr? with
+      | some t =>
+        if t.trim == "" then
+          return GUI.jsonError "type something first"
+        else
+          let id ← nextId.get
+          nextId.set (id + 1)
+          items.modify (fun xs => xs ++ [{ id := id, text := t.trim, done := false }])
+          return listJson (← items.get)
+      | none => return GUI.jsonError "add needs {\"text\": …}"
+    | "toggle" =>
+      match idOf arg with
+      | some id =>
+        items.modify (fun xs => xs.map (fun it => if it.id == id then { it with done := !it.done } else it))
+        return listJson (← items.get)
+      | none => return GUI.jsonError "toggle needs {\"id\": …}"
+    | "remove" =>
+      match idOf arg with
+      | some id =>
+        items.modify (fun xs => xs.filter (fun it => it.id != id))
+        return listJson (← items.get)
+      | none => return GUI.jsonError "remove needs {\"id\": …}"
+    | "clearDone" =>
+      items.modify (fun xs => xs.filter (fun it => !it.done))
+      return listJson (← items.get)
+    | _ => return GUI.jsonError s!"unknown command: {cmd}"

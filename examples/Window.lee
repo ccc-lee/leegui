@@ -1,0 +1,52 @@
+-- Controlling the window from Lee: its title, its size, closing it.
+-- Build: sh scripts/build.sh examples/Window.lee && ./build/Window
+import GUI
+
+def page : String :=
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Window</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:2rem;color:#1d2330}
+button,input{font-size:1rem;padding:.35rem .8rem;margin:.2rem}
+#size{font-family:ui-monospace,monospace;color:#2b6cb0}
+</style></head>
+<body><h1>Window controls</h1>
+<p><input id=\"title\" value=\"Hello from Lee\"><button id=\"setTitle\">Set title</button></p>
+<p><button data-size=\"640x480\">640 × 480</button><button data-size=\"800x600\">800 × 600</button>
+<button data-size=\"960x640\">960 × 640</button></p>
+<p>Page size: <span id=\"size\"></span></p>
+<p><button id=\"close\">Close the window</button></p>
+<p id=\"log\"></p>
+<script>
+" ++ GUI.leeCallScript ++ "
+const $ = (id) => document.getElementById(id);
+const showSize = () => { $('size').textContent = innerWidth + ' × ' + innerHeight; };
+addEventListener('resize', showSize); showSize();
+$('setTitle').onclick = async () => { $('log').textContent = await leeCall('title', $('title').value); };
+for (const b of document.querySelectorAll('[data-size]'))
+  b.onclick = async () => { $('log').textContent = await leeCall('size', b.dataset.size); };
+$('close').onclick = () => leeCall('close');
+</script></body></html>"
+
+def main : IO Unit := do
+  let changes ← IO.mkRef 0
+  GUI.run { title := "leegui window", html := page } fun cmd arg => do
+    match cmd with
+    | "title" =>
+      GUI.setTitle arg
+      changes.modify (· + 1)
+      return s!"title: {arg}"
+    | "size" =>
+      match arg.splitOn "x" with
+      | [w, h] =>
+        match w.toNat?, h.toNat? with
+        | some w, some h =>
+          GUI.setSize w h
+          changes.modify (· + 1)
+          return s!"size: {w} × {h}"
+        | _, _ => return s!"bad size: {arg}"
+      | _ => return s!"bad size: {arg}"
+    | "close" =>
+      GUI.close
+      return "closing"
+    | _ => return s!"unknown command: {cmd}"
+  IO.println s!"window closed after {← changes.get} changes"

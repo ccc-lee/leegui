@@ -1,0 +1,99 @@
+-- Background work with a progress bar: count the primes up to N without freezing the window.
+-- Build: sh scripts/build.sh examples/Progress.lee && ./build/Progress
+--
+-- The work runs in slices through `GUI.runWith`'s step: each step tests the next block of numbers,
+-- pushes the progress to the page with `GUI.eval`, and asks to be called again at once (`some 0`).
+-- Between slices the loop answers commands, so "Cancel" stops a running count. The page itself is
+-- never blocked: the WebView runs on its own thread.
+import GUI
+
+def page : String :=
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Progress</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:2rem;color:#1d2330;max-width:40rem}
+button,input{font-size:1rem;padding:.35rem .8rem;margin-right:.5rem}
+.bar{height:1.4rem;background:#e2e8f0;border-radius:.7rem;overflow:hidden;margin:1rem 0}
+.fill{height:100%;width:0;background:linear-gradient(90deg,#3182ce,#38a169);transition:width .1s}
+#status{color:#4a5568} #spin{display:inline-block;width:1rem}
+</style></head>
+<body><h1>Counting primes in Lee</h1>
+<p>N = <input id=\"n\" type=\"number\" value=\"2000000\" min=\"2\">
+<button id=\"start\">Start</button><button id=\"cancel\" disabled>Cancel</button></p>
+<div class=\"bar\"><div class=\"fill\" id=\"fill\"></div></div>
+<p><span id=\"pct\">0</span>% · <span id=\"found\">0</span> primes · up to <span id=\"upto\">0</span></p>
+<p id=\"status\">idle</p>
+<p>The page stays live while Lee works: <button id=\"tick\">click me</button> <span id=\"ticks\">0</span></p>
+<script>
+" ++ GUI.leeCallScript ++ "
+const $ = (id) => document.getElementById(id);
+function setProgress(pct, found, upto) {
+  $('fill').style.width = pct + '%'; $('pct').textContent = pct;
+  $('found').textContent = found; $('upto').textContent = upto;
+}
+function finished(text) { $('status').textContent = text; $('start').disabled = false; $('cancel').disabled = true; }
+$('start').onclick = async () => {
+  $('start').disabled = true; $('cancel').disabled = false; setProgress(0, 0, 0);
+  $('status').textContent = await leeCall('start', $('n').value);
+};
+$('cancel').onclick = async () => finished(await leeCall('cancel'));
+$('tick').onclick = () => { $('ticks').textContent = Number($('ticks').textContent) + 1; };
+</script></body></html>"
+
+/-- Trial division from `d` on. -/
+partial def primeFrom (n d : Nat) : Bool :=
+  if d * d > n then true else if n % d == 0 then false else primeFrom n (d + 1)
+
+def isPrime (n : Nat) : Bool := if n < 2 then false else primeFrom n 2
+
+/-- The number of primes in `[lo, hi)`. -/
+def countRange (lo hi : Nat) : Nat :=
+  (List.range (hi - lo)).foldl (fun acc i => if isPrime (lo + i) then acc + 1 else acc) 0
+
+/-- A running count: the next number to test, the limit, the primes found so far, the start time. -/
+structure Job where
+  next : Nat
+  limit : Nat
+  found : Nat
+  startMs : Nat
+
+/-- Numbers tested per step. -/
+def slice : Nat := 5000
+
+def main : IO Unit := do
+  let job ← IO.mkRef (none : Option Job)
+  let handler : String → String → IO String := fun cmd arg => do
+    match cmd with
+    | "start" =>
+      match arg.trim.toNat? with
+      | some n =>
+        if n < 2 then
+          return "N must be at least 2"
+        else
+          let now ← IO.monoMsNow
+          job.set (some { next := 2, limit := n, found := 0, startMs := now })
+          return s!"counting primes up to {n}…"
+      | none => return "N must be a number"
+    | "cancel" =>
+      match ← job.get with
+      | some j =>
+        job.set none
+        return s!"cancelled at {j.next - 1} ({j.found} primes so far)"
+      | none => return "nothing to cancel"
+    | _ => return s!"unknown command: {cmd}"
+  let step : IO GUI.Wait := do
+    match ← job.get with
+    | none => return none
+    | some j =>
+      let hi := Nat.min (j.next + slice) (j.limit + 1)
+      let found := j.found + countRange j.next hi
+      let pct := (hi - 2) * 100 / (j.limit - 1)
+      GUI.eval s!"setProgress({pct}, {found}, {hi - 1})"
+      if hi > j.limit then
+        job.set none
+        let ms := (← IO.monoMsNow) - j.startMs
+        GUI.eval s!"finished({GUI.jsString s!"done: {found} primes up to {j.limit} in {ms} ms"})"
+        return none
+      else
+        job.set (some { j with next := hi, found := found })
+        return some 0
+  GUI.runWith { title := "leegui progress", html := page } handler step

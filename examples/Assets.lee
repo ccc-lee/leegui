@@ -1,0 +1,28 @@
+-- A page made of files (HTML, CSS, JavaScript, SVG) in an assets directory, and a resource file read
+-- by Lee. Run it from the repository root, where the relative paths point.
+-- Build: sh scripts/build.sh examples/Assets.lee && ./build/Assets
+import GUI
+
+def dir : String := "examples/assets"
+
+/-- Reads a file of the assets directory, or stops the program with the error. -/
+def readAsset (name : String) : IO String := do
+  IO.ofExcept (← IO.FS.readFile (Path.join dir name))
+
+def main : IO Unit := do
+  let html ← readAsset "index.html"
+  let notes := (← readAsset "notes.txt").lines.filter (fun l => l.trim != "")
+  let index ← IO.mkRef 0
+  -- The page's own script uses `leeCall`, so the helper goes in first.
+  let page := html.replace "<script src=\"/app.js\">" ("<script>" ++ GUI.leeCallScript ++ "</script>\n  <script src=\"/app.js\">")
+  GUI.run { title := "leegui assets", html := page, assets := dir } fun cmd _ => do
+    match cmd with
+    | "note" =>
+      let i ← index.get
+      index.set ((i + 1) % notes.length)
+      return notes.getD i ""
+    | "files" =>
+      match ← IO.FS.readDir dir with
+      | .ok names => return "\n".intercalate names
+      | .error e => return s!"error: {e}"
+    | _ => return s!"unknown command: {cmd}"

@@ -1,0 +1,88 @@
+-- A splash screen while the program gets ready: the window opens at once with a loading page, Lee
+-- builds a table of primes in slices (pushing its progress), then swaps in the real page.
+-- Build: sh scripts/build.sh examples/Splash.lee && ./build/Splash
+import GUI
+
+def page : String :=
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Splash</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;color:#1d2330}
+#splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:linear-gradient(135deg,#2b6cb0,#553c9a);color:#fff;transition:opacity .4s}
+#splash h1{font-size:2.4rem;margin:0} #splash p{opacity:.85}
+.spinner{width:3rem;height:3rem;border:.35rem solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#app{display:none;padding:2rem} input,button{font-size:1rem;padding:.35rem .8rem}
+#answer{font-size:1.3rem;margin-top:1rem}
+</style></head>
+<body>
+<div id=\"splash\"><div class=\"spinner\"></div><h1>leegui</h1><p id=\"loading\">starting…</p></div>
+<div id=\"app\"><h1>Prime lookup</h1>
+<p>Lee built a table of the primes below <b id=\"limit\"></b> while the splash screen was up.</p>
+<p><input id=\"n\" type=\"number\" value=\"7919\"><button id=\"ask\">Is it prime?</button></p>
+<p id=\"answer\"></p></div>
+<script>
+" ++ GUI.leeCallScript ++ "
+const $ = (id) => document.getElementById(id);
+function loading(text) { $('loading').textContent = text; }
+function ready(limit) {
+  $('limit').textContent = limit; $('app').style.display = 'block';
+  $('splash').style.opacity = 0; setTimeout(() => $('splash').remove(), 400);
+}
+$('ask').onclick = async () => { $('answer').textContent = await leeCall('prime', $('n').value); };
+</script></body></html>"
+
+/-- The size of the table. -/
+def limit : Nat := 2000000
+
+/-- Numbers sieved per step. -/
+def slice : Nat := 100000
+
+/-- Crosses out the multiples of `p` in `[lo, hi)`. -/
+partial def crossOut (a : Array Bool) (p m hi : Nat) : Array Bool :=
+  if m >= hi then a else crossOut (a.set! m false) p (m + p) hi
+
+/-- The smallest multiple of `p` that is at least `lo` and above `p`. -/
+def firstMultiple (p lo : Nat) : Nat :=
+  let m := (lo + p - 1) / p * p
+  if m <= p then 2 * p else m
+
+/-- Sieves `[lo, hi)` with the primes below √limit (already settled in `a`). -/
+partial def sieveFrom (a : Array Bool) (p lo hi : Nat) : Array Bool :=
+  if p * p >= hi then a
+  else if a.getD p false then sieveFrom (crossOut a p (firstMultiple p lo) hi) (p + 1) lo hi
+  else sieveFrom a (p + 1) lo hi
+
+def main : IO Unit := do
+  -- `table` holds the sieve; `done` how far it is settled (everything below `done` is final).
+  let table ← IO.mkRef ((Array.mkArray limit true).set! 0 false |>.set! 1 false)
+  let done ← IO.mkRef 2
+  let handler : String → String → IO String := fun cmd arg => do
+    match cmd with
+    | "prime" =>
+      match arg.trim.toNat? with
+      | some n =>
+        if n >= limit then return s!"{n} is beyond the table (below {limit})"
+        else if (← done.get) < limit then return "still loading"
+        else return if (← table.get).getD n false then s!"{n} is prime" else s!"{n} is not prime"
+      | none => return "type a number"
+    | _ => return s!"unknown command: {cmd}"
+  let step : IO GUI.Wait := do
+    let lo ← done.get
+    if lo >= limit then return none
+    -- The small primes first: sieving [2, √limit) settles everything the later slices need.
+    let hi := Nat.min (Nat.max (lo + slice) 1415) limit
+    -- Take the array out of the cell first, so it is not shared and `set!` updates it in place.
+    let a ← table.get
+    table.set #[]
+    table.set (sieveFrom a 2 lo hi)
+    done.set hi
+    if hi >= limit then
+      let count := (← table.get).foldl (fun c b => if b then c + 1 else c) 0
+      GUI.eval s!"loading({GUI.jsString s!"{count} primes found"}); setTimeout(() => ready({limit}), 300)"
+      return none
+    else
+      GUI.eval s!"loading({GUI.jsString s!"sieving… {hi * 100 / limit}%"})"
+      -- A short pause between slices, so the splash screen is visible for a moment.
+      return some 20
+  GUI.runWith { title := "leegui splash", html := page } handler step

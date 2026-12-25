@@ -1,0 +1,73 @@
+-- Lee pushes updates to the page on a timer: a clock (UTC) and a stopwatch.
+-- Build: sh scripts/build.sh examples/Clock.lee && ./build/Clock
+--
+-- `GUI.runWith`'s step returns how long to wait (`some ms`): it is called again when that time runs
+-- out, or earlier after a command. Each call writes the time into the page with `GUI.eval`.
+import GUI
+import Std.Time
+
+def page : String :=
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Clock</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:2rem;color:#1d2330;text-align:center}
+.big{font-family:ui-monospace,monospace;font-size:3.2rem;margin:.5rem 0}
+#watch{color:#2b6cb0} button{font-size:1rem;padding:.35rem 1rem;margin:0 .25rem}
+small{color:#718096}
+</style></head>
+<body><h1>Pushed from Lee</h1>
+<p class=\"big\" id=\"clock\">--:--:--</p><small id=\"date\"></small>
+<h2>Stopwatch</h2>
+<p class=\"big\" id=\"watch\">0.0</p>
+<p><button id=\"start\">Start</button><button id=\"stop\">Stop</button><button id=\"reset\">Reset</button></p>
+<p><small>updates from Lee: <span id=\"updates\">0</span></small></p>
+<script>
+" ++ GUI.leeCallScript ++ "
+const $ = (id) => document.getElementById(id);
+let updates = 0;
+function show(clock, date, watch) {
+  $('clock').textContent = clock; $('date').textContent = date + ' (UTC)'; $('watch').textContent = watch;
+  $('updates').textContent = ++updates;
+}
+for (const c of ['start', 'stop', 'reset']) $(c).onclick = () => leeCall(c);
+</script></body></html>"
+
+/-- Tenths of a second as `s.t`. -/
+def tenths (ms : Nat) : String := s!"{ms / 1000}.{ms % 1000 / 100}"
+
+/-- The stopwatch: the time counted before the last start, and when it was started (if running). -/
+structure Watch where
+  before : Nat
+  since : Option Nat
+
+def Watch.elapsed (w : Watch) (now : Nat) : Nat :=
+  match w.since with
+  | some t => w.before + (now - t)
+  | none => w.before
+
+def main : IO Unit := do
+  let watch ← IO.mkRef ({ before := 0, since := none } : Watch)
+  let handler : String → String → IO String := fun cmd _ => do
+    let now ← IO.monoMsNow
+    let w ← watch.get
+    match cmd with
+    | "start" =>
+      if w.since.isNone then watch.set { w with since := some now }
+      return "ok"
+    | "stop" =>
+      watch.set { before := w.elapsed now, since := none }
+      return "ok"
+    | "reset" =>
+      watch.set { before := 0, since := if w.since.isSome then some now else none }
+      return "ok"
+    | _ => return s!"unknown command: {cmd}"
+  let step : IO GUI.Wait := do
+    let t ← Time.now
+    let d := Time.Date.ofInstant t
+    let w ← watch.get
+    let now ← IO.monoMsNow
+    let clock := s!"{Time.Date.pad 2 d.hour}:{Time.Date.pad 2 d.minute}:{Time.Date.pad 2 d.second}"
+    GUI.eval s!"show({GUI.jsString clock}, {GUI.jsString d.dateText}, {GUI.jsString (tenths (w.elapsed now))})"
+    -- Next tenth while the stopwatch runs, else the next second.
+    let ms := t.unixNanos / 1000000
+    return some (if w.since.isSome then 100 - ms % 100 else 1000 - ms % 1000)
+  GUI.runWith { title := "leegui clock", html := page } handler step

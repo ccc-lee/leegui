@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="4" y="8" width="56" height="44" rx="6" fill="#2b6cb0"/>
+  <rect x="4" y="8" width="56" height="10" rx="6" fill="#1a4f8a"/>
+  <circle cx="12" cy="13" r="2" fill="#fc8181"/><circle cx="19" cy="13" r="2" fill="#f6e05e"/><circle cx="26" cy="13" r="2" fill="#68d391"/>
+  <text x="32" y="43" font-family="Georgia, serif" font-size="22" fill="#fff" text-anchor="middle">λ</text>
+</svg>

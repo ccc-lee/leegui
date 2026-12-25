@@ -1,0 +1,6 @@
+body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 36rem; color: #1d2330; }
+header { display: flex; align-items: center; gap: 1rem; }
+blockquote { font-size: 1.2rem; border-left: 4px solid #3182ce; margin: 1rem 0; padding: .5rem 1rem; background: #ebf8ff; }
+button { font-size: 1rem; padding: .35rem .8rem; }
+code { background: #edf2f7; padding: 0 .2rem; border-radius: .2rem; }
+#files li { font-family: ui-monospace, monospace; }

@@ -1,0 +1,95 @@
+-- A small note editor: Lee reads, writes, lists and deletes text files for the page.
+-- Build: sh scripts/build.sh examples/Notes.lee && ./build/Notes   (notes go to build/notes-data/)
+--
+-- The page can only ask for note names; Lee checks each name (letters, digits, `-`, `_`, a `.txt`
+-- ending) before it touches the disk. Handlers must validate what JavaScript sends.
+import GUI
+
+def page : String :=
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Notes</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;color:#1d2330;display:flex;height:100vh}
+nav{width:13rem;background:#f7fafc;border-right:1px solid #e2e8f0;padding:1rem;box-sizing:border-box;overflow:auto}
+nav li{cursor:pointer;padding:.25rem .4rem;border-radius:.3rem;list-style:none} nav li:hover,nav li.on{background:#bee3f8}
+nav ul{padding:0} main{flex:1;display:flex;flex-direction:column;padding:1rem;gap:.6rem}
+textarea{flex:1;font:1rem/1.5 ui-monospace,monospace;padding:.6rem;resize:none}
+.row{display:flex;gap:.5rem} input{flex:1;font-size:1rem;padding:.35rem} button{font-size:1rem;padding:.35rem .8rem}
+#status{color:#4a5568;min-height:1.2rem}
+</style></head>
+<body><nav><b>Notes</b><ul id=\"list\"></ul><button id=\"new\">New note</button></nav>
+<main><div class=\"row\"><input id=\"name\" value=\"first.txt\"><button id=\"save\">Save</button><button id=\"delete\">Delete</button></div>
+<textarea id=\"text\" placeholder=\"Write here…\"></textarea><p id=\"status\"></p></main>
+<script>
+" ++ GUI.leeJsonScript ++ "
+const $ = (id) => document.getElementById(id);
+const status = (r, ok) => { $('status').textContent = r.error ? 'error: ' + r.error : ok; return !r.error; };
+async function refresh() {
+  const r = await leeJson('list');
+  if (!status(r, $('status').textContent)) return;
+  $('list').replaceChildren(...r.names.map(n => {
+    const li = document.createElement('li'); li.textContent = n; if (n === $('name').value) li.className = 'on';
+    li.onclick = () => open(n); return li;
+  }));
+}
+async function open(name) {
+  const r = await leeJson('load', { name });
+  if (status(r, 'opened ' + name)) { $('name').value = name; $('text').value = r.text; refresh(); }
+}
+$('save').onclick = async () => {
+  const r = await leeJson('save', { name: $('name').value, text: $('text').value });
+  if (status(r, `saved ${$('name').value} (${r.chars} characters)`)) refresh();
+};
+$('delete').onclick = async () => {
+  const r = await leeJson('delete', { name: $('name').value });
+  if (status(r, 'deleted ' + $('name').value)) { $('text').value = ''; refresh(); }
+};
+$('new').onclick = () => { $('name').value = 'note-' + Date.now() % 100000 + '.txt'; $('text').value = ''; $('text').focus(); };
+refresh();
+</script></body></html>"
+
+def dir : String := "build/notes-data"
+
+/-- A note name: letters, digits, `-` and `_`, then `.txt`. Nothing else reaches the file system. -/
+def validName (n : String) : Bool :=
+  n.endsWith ".txt" && n.length > 4 &&
+    (n.dropRight 4).all (fun c => c.isAlphanum || c == '-' || c == '_')
+
+def ok (kvs : List (String × Json)) : Json := .obj kvs
+
+/-- The checked note name in the argument, or an error. -/
+def nameOf (arg : Json) : Except Json String :=
+  match (arg.get? "name").bind Json.getStr? with
+  | some n => if validName n then .ok n else .error (GUI.jsonError s!"not a note name: {n} (use letters, digits, - or _, then .txt)")
+  | none => .error (GUI.jsonError "missing \"name\"")
+
+def main : IO Unit := do
+  let _ ← IO.FS.createDirAll dir
+  GUI.runJson { title := "leegui notes", html := page } fun cmd arg => do
+    match cmd with
+    | "list" =>
+      match ← IO.FS.readDir dir with
+      | .ok names => return ok [("names", .arr ((names.filter validName).map Json.str))]
+      | .error e => return GUI.jsonError (toString e)
+    | "load" =>
+      match nameOf arg with
+      | .error j => return j
+      | .ok n =>
+        match ← IO.FS.readFile (Path.join dir n) with
+        | .ok text => return ok [("text", .str text)]
+        | .error e => return GUI.jsonError (toString e)
+    | "save" =>
+      match nameOf arg, (arg.get? "text").bind Json.getStr? with
+      | .error j, _ => return j
+      | .ok _, none => return GUI.jsonError "missing \"text\""
+      | .ok n, some text =>
+        match ← IO.FS.writeFile (Path.join dir n) text with
+        | .ok _ => return ok [("chars", .num (JsonNumber.ofNat text.length))]
+        | .error e => return GUI.jsonError (toString e)
+    | "delete" =>
+      match nameOf arg with
+      | .error j => return j
+      | .ok n =>
+        match ← IO.FS.removeFile (Path.join dir n) with
+        | .ok _ => return ok []
+        | .error e => return GUI.jsonError (toString e)
+    | _ => return GUI.jsonError s!"unknown command: {cmd}"
