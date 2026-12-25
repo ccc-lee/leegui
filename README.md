@@ -8,7 +8,7 @@ over the OS's own WebView (WebKit on macOS); Lee owns the page and all applicati
 
 ## Quick start
 
-macOS, with the Command Line Tools, Rust and `lee` (1.4.4 or later) installed:
+macOS, with the Command Line Tools, Rust and `lee` (1.4.12 or later) installed:
 
 ```bash
 sh native/build.sh                                  # once: the Rust (Tauri) static library

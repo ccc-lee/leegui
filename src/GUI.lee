@@ -89,11 +89,6 @@ partial def serve (handler : String → String → IO String) : IO Unit := do
   else
     pure ()
 
-/-- Prints `error: msg` and ends the program with code 1. -/
-def fail (msg : String) : IO Unit := do
-  IO.eprintln ("error: " ++ msg)
-  IO.exit 1
-
 /-- Opens the window, answers each `leeCall(cmd, arg)` from the page with `handler cmd arg`, and returns
 when the window is closed. One window per program. -/
 def run (w : Window) (handler : String → String → IO String) : IO Unit := do
@@ -101,10 +96,10 @@ def run (w : Window) (handler : String → String → IO String) : IO Unit := do
   if rc == 0 then
     serve handler
   else if rc == 3 then
-    fail "GUI.run: link the program with leegui_entry (see scripts/build.sh)"
+    IO.throw (IO.userError "GUI.run: link the program with leegui_entry (see scripts/build.sh)")
   else if rc == 1 then
-    fail "GUI.run: only one window per program"
+    IO.throw (IO.userError "GUI.run: only one window per program")
   else
-    fail "GUI.run: cannot open the window"
+    IO.throw (IO.userError "GUI.run: cannot open the window")
 
 end GUI
