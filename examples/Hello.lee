@@ -1,0 +1,43 @@
+-- A counter and a greeting: JavaScript → Lee with `leeCall`, Lee → JavaScript with `GUI.eval`.
+-- Build: sh scripts/build.sh examples/Hello.lee && ./build/Hello
+import GUI
+
+def page : String :=
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>leegui</title>
+<style>body{font-family:system-ui,sans-serif;margin:2rem;color:#1d2330}
+button{font-size:1rem;padding:.4rem 1rem;margin-right:.5rem}
+input{font-size:1rem;padding:.35rem;margin-right:.5rem}
+#count{font-size:2rem;font-weight:600}</style></head>
+<body><h1>leegui</h1>
+<p>Count: <span id=\"count\">0</span></p>
+<p><button id=\"dec\">−1</button><button id=\"inc\">+1</button><button id=\"reset\">reset</button></p>
+<p><input id=\"name\" placeholder=\"your name\"><button id=\"greet\">greet</button></p>
+<p id=\"msg\" style=\"color:#2f855a\"></p>
+<script>
+" ++ GUI.leeCallScript ++ "
+const show = async (cmd) => { document.getElementById('count').textContent = await leeCall(cmd); };
+document.getElementById('inc').onclick = () => show('inc');
+document.getElementById('dec').onclick = () => show('dec');
+document.getElementById('reset').onclick = () => show('reset');
+document.getElementById('greet').onclick = () => leeCall('greet', document.getElementById('name').value);
+</script></body></html>"
+
+def main : IO Unit := do
+  let counter ← IO.mkRef (0 : Nat)
+  GUI.run { title := "leegui hello", html := page } fun cmd arg => do
+    match cmd with
+    | "inc" =>
+      counter.modify (· + 1)
+      return toString (← counter.get)
+    | "dec" =>
+      counter.modify (· - 1)
+      return toString (← counter.get)
+    | "reset" =>
+      counter.set 0
+      return "0"
+    | "greet" =>
+      let who := if arg.trim == "" then "world" else arg.trim
+      GUI.eval s!"document.getElementById('msg').textContent = {GUI.jsString ("Lee says: hello, " ++ who)}"
+      return "ok"
+    | _ => return s!"unknown command: {cmd}"
+  IO.println s!"window closed; final count {← counter.get}"

@@ -1,0 +1,5 @@
+[package]
+name = "leegui"
+version = "0.1.0"
+description = "Desktop GUI for Lee: a Rust/Tauri window over the system WebView, driven by Lee"
+main = "src/GUI.lee"

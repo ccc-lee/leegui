@@ -1,0 +1,18 @@
+[package]
+name = "leegui_native"
+version = "0.1.0"
+edition = "2021"
+description = "Tauri window shell for leegui (Lee desktop GUI), exposed through a C ABI"
+license = "MIT"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+panic = "abort"

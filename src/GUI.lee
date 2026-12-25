@@ -1,0 +1,110 @@
+/-! # GUI: desktop windows for Lee
+
+A native window (Rust/Tauri over the system WebView, `native/`) whose page and logic belong to Lee.
+
+- The page is an HTML string; files of an optional assets directory are served next to it.
+- JavaScript sends commands with `leeCall(cmd, arg)`; the Lee handler answers each with a string.
+- `GUI.eval js` runs JavaScript in the page.
+
+Programs that use this module are built with the static library `native/target/release/libleegui_native.a`
+and the entry point `leegui_entry` (see `scripts/build.sh`): the window needs the process's main thread,
+so the library keeps it and runs the Lee program on another. -/
+
+namespace GUI
+
+/-! ## C functions (`native/src/lib.rs`) -/
+
+namespace Native
+
+/-- Opens the window and waits until it exists: 0 on success, 1 if one was already opened, 2 if it
+failed, 3 if the program was not linked with `leegui_entry`. -/
+@[extern_c "leegui_open"]
+opaque openWindow (title html assets : String) : IO UInt64
+
+/-- Waits for the next event: `"M" ++ message` for a command, `"Q"` when the window was closed. -/
+@[extern_c "leegui_next"]
+opaque next : IO String
+
+/-- Answers the command `next` returned last. -/
+@[extern_c "leegui_reply"]
+opaque reply (text : String) : IO Unit
+
+/-- Runs JavaScript in the page: 0 on success, 1 without a window, 2 on failure. -/
+@[extern_c "leegui_eval"]
+opaque evalJs (js : String) : IO UInt64
+
+/-- Closes the window: 0 on success, 1 without a window. -/
+@[extern_c "leegui_close"]
+opaque close : IO UInt64
+
+end Native
+
+/-! ## The API -/
+
+/-- A window: its title, its page (a whole HTML document) and an optional assets directory (`""` for
+none); with `assets := "web"`, the page can load `/style.css` from `web/style.css`. -/
+structure Window where
+  title : String
+  html : String
+  assets : String := ""
+
+/-- Splits a message `cmd \t arg` into the command and its argument (the argument may contain tabs). -/
+def parseMessage (msg : String) : String × String :=
+  match msg.splitOn "\t" with
+  | cmd :: rest => (cmd, "\t".intercalate rest)
+  | [] => ("", "")
+
+/-- A JavaScript string literal for `s`: quotes, backslashes and line breaks are escaped, and so is `<`, so
+the result can also sit inside a `<script>` element. -/
+def jsString (s : String) : String :=
+  let esc := s.replace "\\" "\\\\" |>.replace "'" "\\'" |>.replace "\n" "\\n"
+    |>.replace "\r" "\\r" |>.replace "<" "\\x3c"
+  "'" ++ esc ++ "'"
+
+/-- The page-side helper: `await leeCall(cmd, arg)` sends a command to Lee and gives its answer. Put it in
+a `<script>` of the page. -/
+def leeCallScript : String :=
+  "async function leeCall(cmd, arg = '') {\n" ++
+  "  return await window.__TAURI__.core.invoke('lee_call', { msg: cmd + '\\t' + String(arg) });\n" ++
+  "}\n"
+
+/-- Runs JavaScript in the page (from the handler, or anywhere after `run` opened the window). -/
+def eval (js : String) : IO Unit := do
+  let rc ← Native.evalJs js
+  if rc != 0 then IO.eprintln s!"GUI.eval: failed ({rc.toNat})"
+
+/-- Closes the window; `run` then returns. -/
+def close : IO Unit := do
+  let _ ← Native.close
+  pure ()
+
+/-- Serves commands until the window closes. -/
+partial def serve (handler : String → String → IO String) : IO Unit := do
+  let ev ← Native.next
+  if ev.startsWith "M" then
+    let (cmd, arg) := parseMessage (ev.drop 1)
+    let out ← handler cmd arg
+    Native.reply out
+    serve handler
+  else
+    pure ()
+
+/-- Prints `error: msg` and ends the program with code 1. -/
+def fail (msg : String) : IO Unit := do
+  IO.eprintln ("error: " ++ msg)
+  IO.exit 1
+
+/-- Opens the window, answers each `leeCall(cmd, arg)` from the page with `handler cmd arg`, and returns
+when the window is closed. One window per program. -/
+def run (w : Window) (handler : String → String → IO String) : IO Unit := do
+  let rc ← Native.openWindow w.title w.html w.assets
+  if rc == 0 then
+    serve handler
+  else if rc == 3 then
+    fail "GUI.run: link the program with leegui_entry (see scripts/build.sh)"
+  else if rc == 1 then
+    fail "GUI.run: only one window per program"
+  else
+    fail "GUI.run: cannot open the window"
+
+end GUI

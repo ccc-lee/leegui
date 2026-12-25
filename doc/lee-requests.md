@@ -1,0 +1,11 @@
+# 對 Lee 的需求
+
+leegui 開發中遇到、需要 Lee（語言、編譯器、執行時期、標準函式庫、工具鏈）提供或修正的事項。leegui 不修改 Lee 的
+repository，先以 workaround 處理，Lee 改好後再移除。
+
+| # | 需求 | 目前的 workaround | 狀態 |
+|---|---|---|---|
+| 1 | 讓程式的 `main` 能在行程的主執行緒上執行。macOS 的視窗事件迴圈（AppKit／Tauri）只能在主執行緒跑，但原生執行時期的 `lee_main`（`runtime/lee.c`）用 `pthread_create` 開一條 1 GiB stack 的執行緒跑 `main`，主執行緒只做 `pthread_join`。希望有一個掛鉤，例如：執行時期若找到 weak 符號 `lee_platform_main(int argc, char **argv, void (*run_lee)(void))` 就交給它（它自己決定在哪條執行緒呼叫 `run_lee`、主執行緒做什麼），或 `lee build --main-thread`／`lee.toml` 的選項讓 `main` 直接在主執行緒跑（stack 用系統的 8 MB） | 程式以 `-Wl,-e,_leegui_entry` 連結（`scripts/build.sh`）：`leegui_entry`（`native/src/lib.rs`）成為行程入口，在新執行緒呼叫 C 的 `main`，主執行緒留給 GUI。只在 macOS 上需要，Linux 尚未處理 | 待 Lee |
+| 2 | `lee run`（VM）同樣在另開的執行緒（256 MiB stack）跑 `main`，且 `--ffi` 的共享函式庫在那條執行緒上載入，GUI 因此不能用 `lee run` 開視窗。希望 VM 也有 #1 的選項（例如 `lee run --main-thread`：主執行緒跑 VM，或把主執行緒交給 FFI 函式庫的某個入口） | 只支援 `lee build` 的原生程式 | 待 Lee |
+| 3 | `lee.toml` 能列出 `--ffi` 的連結參數（靜態函式庫、`-framework`、`-Wl,…`），讓 `lee build`／`lee run`／`lee test` 在專案裡不必每次手寫。例如 `[ffi]` 區段的 `build = ["native/target/release/libleegui_native.a", "-framework", "WebKit"]`，最好能讓依賴這個套件的專案也自動帶上（`lee add leegui` 之後直接 `lee build`） | `scripts/build.sh` 從 `native/target/release/link-flags.txt` 讀出參數，一個一個以 `--ffi` 傳給 `lee build` | 待 Lee |
+| 4 | （非必要）`@[export_c]` 的參數與結果能是 `String`，以及能把 Lee 的閉包交給 C（例如 `Ptr` 形式的回呼控制代碼），讓 C 能直接呼叫 Lee 的 handler。leegui 目前改用 Lee 主動等待事件（`leegui_next` 阻塞、`leegui_reply` 回答）的設計，不需要回呼 | 不需要：事件迴圈由 Lee 拉取 | 待 Lee（低優先） |

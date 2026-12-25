@@ -1,0 +1,100 @@
+# leegui：Lee 的桌面 GUI
+
+[English](README.md) | [繁體中文](README.tw.md)
+
+用 [Lee](https://github.com/ccc-lee/lee) 開原生桌面視窗。視窗外殼是 Rust／[Tauri](https://tauri.app/)，使用作業系統內建的
+WebView（macOS 上是 WebKit）；頁面內容與所有應用邏輯都由 Lee 負責。設計仿照 leanai 的 `util/gui` 模組（Lean 版）。
+
+## 快速開始
+
+macOS，需要 Command Line Tools、Rust 與 `lee`（1.4.4 以上）：
+
+```bash
+sh native/build.sh                                  # 只需一次：Rust（Tauri）靜態函式庫
+sh scripts/build.sh examples/Hello.lee && ./build/Hello
+```
+
+視窗裡有一個計數器（−1、+1、reset：每次點擊都由 Lee 計算），以及由 Lee 透過 `GUI.eval` 寫進頁面的問候。關閉視窗後，程式印出最後的計數並結束。
+
+## 測試
+
+```bash
+sh tests/smoke.sh    # 開一個自己點按鈕的視窗；檢查計數與 eval 寫入的問候
+```
+
+## API
+
+```lean
+import GUI
+
+def main : IO Unit := do
+  let counter ← IO.mkRef (0 : Nat)
+  GUI.run { title := "我的視窗", html := "<html>…</html>" } fun cmd arg => do
+    match cmd with
+    | "inc" =>
+      counter.modify (· + 1)
+      return toString (← counter.get)
+    | "greet" =>
+      GUI.eval s!"document.getElementById('msg').textContent = {GUI.jsString ("你好，" ++ arg)}"
+      return "ok"
+    | _ => return "unknown"
+```
+
+| 名稱 | 說明 |
+|---|---|
+| `GUI.run window handler` | 開啟視窗，以 `handler cmd arg : IO String` 回答頁面送來的每個命令，視窗關閉後回傳。每個程式一個視窗 |
+| `GUI.Window` | `title`、`html`（完整的 HTML 文件）、`assets`（與頁面一起提供的目錄，`""` 表示沒有） |
+| `GUI.eval js` | 在頁面裡執行 JavaScript |
+| `GUI.close` | 關閉視窗（`run` 隨後回傳） |
+| `GUI.jsString s` | 把 `s` 變成 JavaScript 字串常值（跳脫引號、反斜線、換行與 `<`） |
+| `GUI.leeCallScript` | 頁面端的 `leeCall(cmd, arg)`；放進 `<script>` |
+| `GUI.parseMessage msg` | 協定：`"cmd\targ"` → `(cmd, arg)` |
+| `GUI.Native.*` | C 函數（`openWindow`、`next`、`reply`、`evalJs`、`close`） |
+
+頁面裡：
+
+```javascript
+document.getElementById('inc').onclick = async () => {
+  document.getElementById('count').textContent = await leeCall('inc');
+};
+```
+
+## 運作方式
+
+- `native/` 是 Rust crate `leegui_native`，編成靜態函式庫，提供 C 函數 `leegui_open`、`leegui_next`、`leegui_reply`、
+  `leegui_eval`、`leegui_close` 與入口 `leegui_entry`。`src/GUI.lee` 以 `@[extern_c]` 宣告它們（字串雙向傳遞）。
+- **執行緒。** macOS 的視窗事件迴圈必須在行程的主執行緒，但 Lee 程式的 `main` 跑在另一條執行緒。因此
+  `scripts/build.sh` 以 `-Wl,-e,_leegui_entry` 連結程式：`leegui_entry` 在新執行緒啟動程式的 C `main`，主執行緒留給
+  Tauri，等到 Lee 呼叫 `GUI.run` 才開視窗。Lee 的 `main` 回傳時行程結束。
+- **不需要回呼。** Lee 主動拉取事件：`GUI.run` 反覆呼叫 `leegui_next`，它阻塞到 JavaScript 送來命令（`leeCall` →
+  Tauri 命令 `lee_call`）或視窗關閉；`leegui_reply` 以 handler 的字串完成 `leeCall` 的 promise。handler 與它的狀態都是
+  `main` 裡普通的 Lee 值。
+- 頁面以 `leegui://localhost/` 提供；其他路徑是資源目錄裡的檔案（不接受 `..` 與絕對路徑）。
+
+需要 Lee 本身提供、能讓這些更簡單的東西（主執行緒掛鉤、`lee run` 支援、`lee.toml` 裡的連結參數）列在
+[doc/lee-requests.md](doc/lee-requests.md)。
+
+## 目錄
+
+```
+src/GUI.lee              Lee API：Window、run、eval、close、jsString、leeCallScript、parseMessage、Native
+examples/Hello.lee       計數器與問候
+tests/Smoke.lee, smoke.sh  自動操作的視窗：JS → Lee → JS 往返、eval、close
+scripts/build.sh         以靜態函式庫與入口建置 Lee 程式
+native/
+  Cargo.toml, build.rs   Rust crate `leegui_native`（staticlib）
+  tauri.conf.json        Tauri 設定（withGlobalTauri）
+  src/lib.rs             視窗、leegui:// scheme、JS → Lee 命令佇列、C ABI、leegui_entry
+  build.sh               建置函式庫與 target/release/link-flags.txt
+  dist/, icons/          Tauri 的前端目錄與圖示
+doc/lee-requests.md      對 Lee 的需求
+```
+
+## 限制
+
+- 目前只支援 macOS（Linux 需要 WebKitGTK，以及取代 `-e` 的可攜做法）。
+- 只支援原生建置：`lee run`（VM）不能開視窗（見 `doc/lee-requests.md` #2）。
+- 每個程式一個視窗；尚無原生選單、檔案對話框與通知。
+- handler 在 Lee 的執行緒上逐一執行；慢的 handler 會延遲下一個命令（UI 本身仍可回應）。
+- JavaScript 可以送任何命令字串：handler 必須檢查輸入。CSP 為 `null`；只提供本機的 `leegui://` 內容。
+- `icons/icon.png` 只是佔位圖示。
