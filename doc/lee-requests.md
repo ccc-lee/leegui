@@ -10,3 +10,5 @@ repository，先以 workaround 處理，Lee 改好後再移除。
 | 3 | `lee.toml` 能列出 `--ffi` 的連結參數（靜態函式庫、`-framework`、`-Wl,…`），讓 `lee build`／`lee run`／`lee test` 在專案裡不必每次手寫。例如 `[ffi]` 區段的 `build = ["native/target/release/libleegui_native.a", "-framework", "WebKit"]`，最好能讓依賴這個套件的專案也自動帶上（`lee add leegui` 之後直接 `lee build`） | 不再需要：`lee.toml` 的 `[ffi]` 列出靜態函式庫、frameworks 與 dylib；`scripts/build.sh` 已刪除，直接 `lee build`／`lee run` | 已解決（Lee 1.4.14；leegui 0.3.0 改用） |
 | 4 | （非必要）`@[export_c]` 的參數與結果能是 `String`，以及能把 Lee 的閉包交給 C（例如 `Ptr` 形式的回呼控制代碼），讓 C 能直接呼叫 Lee 的 handler。leegui 目前改用 Lee 主動等待事件（`leegui_next` 阻塞、`leegui_reply` 回答）的設計，不需要回呼 | 不需要：事件迴圈由 Lee 拉取 | 待 Lee（低優先） |
 | 5 | 作業系統執行緒上的背景工作（像 Lean 的 `IO.asTask (prio := .dedicated)`，或 `Std.Thread` 能把一個 `IO` 動作放到真正的執行緒，完成時以 channel 通知）。GUI 程式需要在不阻塞事件處理的情況下做長時間計算；`Std.Thread` 是單一作業系統執行緒上的協作式執行緒，遇到阻塞的 FFI 呼叫（`leegui_next`）就全部停住 | 工作切成小段，由 `GUI.runWith` 的 step 在兩個命令之間執行（`examples/Progress.lee`、`Splash.lee`） | 評估中（Lee 的參考計數不是 atomic，跨執行緒傳值需另外設計） |
+
+Lee 2.0.0（2026-12-26）：`rw` 只在 reducible 透明度下以 `rfl` 收尾、移除 `Std.Tensor`／`TensorAD`／`Nn`。leegui 沒有證明也沒用到這些模組，`LEE_FIXRW` 沒有記錄任何地方；`sh tests/examples.sh` 與 `--vm` 在 2.0.0 下八個範例都通過，不需要遷移。
