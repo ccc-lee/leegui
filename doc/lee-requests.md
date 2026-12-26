@@ -12,3 +12,5 @@ repository，先以 workaround 處理，Lee 改好後再移除。
 | 5 | 作業系統執行緒上的背景工作（像 Lean 的 `IO.asTask (prio := .dedicated)`，或 `Std.Thread` 能把一個 `IO` 動作放到真正的執行緒，完成時以 channel 通知）。GUI 程式需要在不阻塞事件處理的情況下做長時間計算；`Std.Thread` 是單一作業系統執行緒上的協作式執行緒，遇到阻塞的 FFI 呼叫（`leegui_next`）就全部停住 | 工作切成小段，由 `GUI.runWith` 的 step 在兩個命令之間執行（`examples/Progress.lee`、`Splash.lee`） | 評估中（Lee 的參考計數不是 atomic，跨執行緒傳值需另外設計） |
 
 Lee 2.0.0（2026-12-26）：`rw` 只在 reducible 透明度下以 `rfl` 收尾、移除 `Std.Tensor`／`TensorAD`／`Nn`。leegui 沒有證明也沒用到這些模組，`LEE_FIXRW` 沒有記錄任何地方；`sh tests/examples.sh` 與 `--vm` 在 2.0.0 下八個範例都通過，不需要遷移。
+
+Lee 2.1.0（2026-12-26）：`variable` 改依 Lean 的規則。leegui 沒有 `variable` 也沒有定理，不受影響；八個範例在原生與 VM 下都通過。
