@@ -7,7 +7,7 @@ WebView（macOS 上是 WebKit）；頁面內容與所有應用邏輯都由 Lee �
 
 ## 快速開始
 
-macOS，需要 Command Line Tools、Rust 與 `lee`（1.4.14 以上；已用 1.4.16、2.0.0 與 2.1.0 測試）：
+macOS，需要 Command Line Tools、Rust 與 `lee`（1.4.14 以上；已用 1.4.16、2.0.0、2.1.0 與 2.15.0 測試）：
 
 ```bash
 sh native/build.sh                # 只需一次：Rust（Tauri）靜態函式庫與 dylib
