@@ -8,6 +8,7 @@ A native window (Rust/Tauri over the system WebView, `native/`) whose page and l
 - JavaScript sends commands with `leeCall(cmd, arg)`; the Lee handler answers each with a string.
 - `GUI.eval js` runs JavaScript in the page.
 - `GUI.runJson` is the same with JSON values (`leeJson(cmd, arg)` in the page).
+- `GUI.viewOpen` shows a web address in a view of its own, which has no way to Lee's commands (`GUI.runView`).
 - `GUI.runWith` also takes a `step`: long work done in slices, or a timer, between commands.
 
 Run `sh native/build.sh` once; then `lee build` and `lee run` link the native library by themselves
@@ -25,7 +26,8 @@ failed, 3 if Lee did not call the library's `lee_platform_main`. -/
 @[extern_c "leegui_open"]
 opaque openWindow (title html assets : String) : IO UInt64
 
-/-- Waits for the next event: `"M" ++ message` for a command, `"Q"` when the window was closed. -/
+/-- Waits for the next event: `"M" ++ message` for a command, `"V" ++ kind ++ "\t" ++ text` from the web view,
+`"Q"` when the window was closed. -/
 @[extern_c "leegui_next"]
 opaque next : IO String
 
@@ -52,6 +54,31 @@ opaque evalJs (js : String) : IO UInt64
 /-- Closes the window: 0 on success, 1 without a window. -/
 @[extern_c "leegui_close"]
 opaque close : IO UInt64
+
+/-- Shows a web address in the web view: 0 on success, 1 without a window, 2 on failure, 3 for an address that is
+not http, https or file. -/
+@[extern_c "leegui_view_open"]
+opaque viewOpen (url : String) : IO UInt64
+
+/-- Where the web view is in the window, in logical pixels. -/
+@[extern_c "leegui_view_place"]
+opaque viewPlace (x y width height : UInt64) : IO UInt64
+
+/-- Runs JavaScript in the web view's page. -/
+@[extern_c "leegui_view_eval"]
+opaque viewEval (js : String) : IO UInt64
+
+/-- 0: back, 1: forward, 2: load again; the answer is 0 if it could. -/
+@[extern_c "leegui_view_go"]
+opaque viewGo (where_to : UInt64) : IO UInt64
+
+/-- The address of the page in the web view. -/
+@[extern_c "leegui_view_url"]
+opaque viewUrl : IO String
+
+/-- Takes the web view away. -/
+@[extern_c "leegui_view_close"]
+opaque viewClose : IO UInt64
 
 end Native
 
@@ -108,24 +135,33 @@ def setSize (width height : Nat) : IO Unit := do
 the step again after `ms` milliseconds without a command (`some 0`: at once, to go on with work). -/
 abbrev Wait := Option Nat
 
-/-- Serves commands until the window closes, calling `step` after each command and whenever the wait it
-asked for runs out. -/
-partial def serveWith (handler : String → String → IO String) (step : IO Wait) (wait : Wait) :
-    IO Unit := do
+/-- Serves commands and events of the web view until the window closes, calling `step` after each one and whenever
+the wait it asked for runs out. -/
+partial def serveView (handler : String → String → IO String) (onView : String → String → IO Unit)
+    (step : IO Wait) (wait : Wait) : IO Unit := do
   let ev ← match wait with
     | none => Native.next
     | some ms => Native.poll (UInt64.ofNat ms)
   if ev == "" then
     let w ← step
-    serveWith handler step w
+    serveView handler onView step w
+  else if ev.startsWith "V" then
+    let (kind, text) := parseMessage (ev.drop 1)
+    onView kind text
+    let w ← step
+    serveView handler onView step w
   else if ev.startsWith "M" then
     let (cmd, arg) := parseMessage (ev.drop 1)
     let out ← handler cmd arg
     Native.reply out
     let w ← step
-    serveWith handler step w
+    serveView handler onView step w
   else
     pure ()
+
+/-- As `serveView`, for a window without a web view. -/
+def serveWith (handler : String → String → IO String) (step : IO Wait) (wait : Wait) : IO Unit :=
+  serveView handler (fun _ _ => pure ()) step wait
 
 /-- Opens the window or ends the program with an error. -/
 def openWindow (w : Window) : IO Unit := do
@@ -150,6 +186,55 @@ def runWith (w : Window) (handler : String → String → IO String) (step : IO 
 when the window is closed. One window per program. -/
 def run (w : Window) (handler : String → String → IO String) : IO Unit :=
   runWith w handler (pure none)
+
+/-! ## The web view
+
+A view for one web address at a time, over a part of the window's page: `viewPlace`, then `viewOpen`. Its pages are
+strangers. They have the whole web (JavaScript, cookies, video), but no `leeCall`: that belongs to the window's own
+page. What happens in the view comes to `runView`'s `onView kind text`:
+
+- `started`, `finished`: a page is there, a page has loaded; the text is its address
+- `title`: its title
+- `message`: some script on it called `window.ipc.postMessage(text)`. Any frame can, an advertisement's too, so this
+  is a hint and never an order. A page from a file loads `leegui-message:` and the encoded text in a frame instead
+- `window`, `download`: it wanted to open a window or a download, which does not happen; the text is the address -/
+
+/-- As `runWith`, with `onView` for what happens in the web view. -/
+def runView (w : Window) (handler : String → String → IO String) (onView : String → String → IO Unit)
+    (step : IO Wait) : IO Unit := do
+  openWindow w
+  let first ← step
+  serveView handler onView step first
+
+/-- Shows an address in the web view: whether it is one that can be shown (http, https, file). -/
+def viewOpen (url : String) : IO Bool := do
+  return (← Native.viewOpen url) == 0
+
+/-- Where the web view is in the window, in logical pixels. -/
+def viewPlace (x y width height : Nat) : IO Unit := do
+  let _ ← Native.viewPlace (UInt64.ofNat x) (UInt64.ofNat y) (UInt64.ofNat width) (UInt64.ofNat height)
+  pure ()
+
+/-- Runs JavaScript in the web view's page. -/
+def viewEval (js : String) : IO Unit := do
+  let _ ← Native.viewEval js
+  pure ()
+
+/-- Goes back in the web view, if there is something to go back to. -/
+def viewBack : IO Bool := do return (← Native.viewGo 0) == 0
+/-- Goes forward again. -/
+def viewForward : IO Bool := do return (← Native.viewGo 1) == 0
+def viewReload : IO Unit := do
+  let _ ← Native.viewGo 2
+  pure ()
+
+/-- The address of the page in the web view, `""` if it does not answer. -/
+def viewUrl : IO String := Native.viewUrl
+
+/-- Takes the web view away. -/
+def viewClose : IO Unit := do
+  let _ ← Native.viewClose
+  pure ()
 
 /-! ## The JSON protocol -/
 

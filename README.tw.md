@@ -77,6 +77,10 @@ def main : IO Unit := do
 | `GUI.runWith window handler step` | 同 `run`，另有 `step : IO GUI.Wait` 在命令之間工作：視窗開啟後、每個命令之後、以及它要求的等待時間到時被呼叫（`none`：等到下一個命令；`some ms`；`some 0`：立刻） |
 | `GUI.runJson window handler` | JSON 版的 `run`：`handler cmd arg : IO Json`，頁面用 `leeJson(cmd, arg)` |
 | `GUI.runJsonWith window handler step` | JSON 版的 `runWith` |
+| `GUI.runView window handler onView step` | 有網頁 view 的 `runWith`：view 裡發生的事交給 `onView kind text` |
+| `GUI.viewPlace x y w h`、`GUI.viewOpen url` | 在視窗的一部分用獨立的 view 開一個網址（http、https、file）。裡面的網頁有完整的網頁功能，但沒有 `leeCall`，也沒有 Tauri 的 IPC |
+| `GUI.viewEval js`、`GUI.viewUrl` | 在 view 的網頁裡執行 JavaScript；那個網頁的網址 |
+| `GUI.viewBack`、`GUI.viewForward`、`GUI.viewReload`、`GUI.viewClose` | view 自己的歷史（`false`：沒有可去的）、關掉 view |
 | `GUI.jsonError msg` | `{"error": msg}` |
 | `GUI.Window` | `title`、`html`（完整的 HTML 文件）、`assets`（與頁面一起提供的目錄，`""` 表示沒有） |
 | `GUI.eval js` | 在頁面裡執行 JavaScript |

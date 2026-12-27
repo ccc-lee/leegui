@@ -81,6 +81,10 @@ def main : IO Unit := do
 | `GUI.runWith window handler step` | as `run`, with `step : IO GUI.Wait` for work between commands: called once the window is open, after every command, and when the wait it asked for runs out (`none`: until the next command; `some ms`; `some 0`: at once) |
 | `GUI.runJson window handler` | `run` with JSON: `handler cmd arg : IO Json`, `leeJson(cmd, arg)` in the page |
 | `GUI.runJsonWith window handler step` | `runWith` with JSON |
+| `GUI.runView window handler onView step` | `runWith` with a web view: `onView kind text` gets what happens in it |
+| `GUI.viewPlace x y w h`, `GUI.viewOpen url` | shows a web address (http, https, file) in a view of its own over a part of the window. Its pages have all of the web, but no `leeCall` and no Tauri IPC |
+| `GUI.viewEval js`, `GUI.viewUrl` | runs JavaScript in the view's page; the address of that page |
+| `GUI.viewBack`, `GUI.viewForward`, `GUI.viewReload`, `GUI.viewClose` | the view's history (`false`: nothing to go to), and its end |
 | `GUI.jsonError msg` | `{"error": msg}` |
 | `GUI.Window` | `title`, `html` (a whole HTML document), `assets` (a directory served next to the page, `""` for none) |
 | `GUI.eval js` | runs JavaScript in the page |
