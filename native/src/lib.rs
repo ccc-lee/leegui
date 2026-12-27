@@ -570,16 +570,16 @@ fn new_view(app: &AppHandle, url: &str) -> Option<wry::WebView> {
     view.build_as_child(&window).map_err(|e| eprintln!("leegui: {e}")).ok()
 }
 
-/// Test hook: with `LEEGUI_TEST_VIEW_JS` set, that script runs in every page of the view once it has loaded,
-/// and its value is printed as `view: json`.
+/// Test hook: with `LEEGUI_TEST_VIEW_JS` set, that script runs in every page of the view as soon as it is
+/// there, before it has loaded.
 fn test_view(kind: &str) {
-    if kind != "finished" {
+    if kind != "started" {
         return;
     }
     if let Ok(js) = std::env::var("LEEGUI_TEST_VIEW_JS") {
         VIEW.with(|v| {
             if let Ok(Some(v)) = v.try_borrow().as_deref() {
-                let _ = v.evaluate_script_with_callback(&js, |r| println!("view: {r}"));
+                let _ = v.evaluate_script(&js);
             }
         });
     }
