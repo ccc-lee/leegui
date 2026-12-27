@@ -196,7 +196,7 @@ page. What happens in the view comes to `runView`'s `onView kind text`:
 - `started`, `finished`: a page is there, a page has loaded; the text is its address
 - `title`: its title
 - `message`: some script on it called `window.ipc.postMessage(text)`. Any frame can, an advertisement's too, so this
-  is a hint and never an order
+  is a hint and never an order. A page from a file loads `leegui-message:` and the encoded text in a frame instead
 - `window`, `download`: it wanted to open a window or a download, which does not happen; the text is the address -/
 
 /-- As `runWith`, with `onView` for what happens in the web view. -/

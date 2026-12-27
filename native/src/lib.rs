@@ -426,7 +426,8 @@ pub extern "C" fn leegui_set_size(width: u64, height: u64) -> u64 {
 // One view for a web address, over a part of the window's page. It is a plain `wry` WebView, not one of Tauri's:
 // Tauri puts its IPC into every page of its own views, here there is none, nor the `leegui:` scheme. What such a
 // page can do is `window.ipc.postMessage(text)`, which reaches Lee as a `message` event that names nobody: any
-// frame of any page can send one, so Lee must not trust it.
+// frame of any page can send one, so Lee must not trust it. wry does not pass on those of pages from a file (it
+// cannot parse the address), so they load `leegui-message:TEXT` in a frame instead, which is caught before it loads.
 
 thread_local! {
     /// Only on the main thread.
@@ -509,6 +510,16 @@ fn view_address(s: &str) -> Option<String> {
     Some(out)
 }
 
+fn percent_decode(s: &str) -> String {
+    let (b, mut out, mut i) = (s.as_bytes(), Vec::new(), 0);
+    while i < b.len() {
+        let hex = s.get(i + 1..i + 3).filter(|_| b[i] == b'%').and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn new_view(app: &AppHandle, url: &str) -> Option<wry::WebView> {
     let n = VIEW_NUMBER.fetch_add(1, Ordering::SeqCst) + 1;
     let files = url.starts_with("file:");
@@ -532,6 +543,10 @@ fn new_view(app: &AppHandle, url: &str) -> Option<wry::WebView> {
         // Of every frame. A page from the web cannot name a file (WebKit), and in a view that was not opened
         // for one nothing can.
         .with_navigation_handler(move |url| {
+            if let Some(text) = url.strip_prefix("leegui-message:") {
+                send_view(n, "message", percent_decode(text));
+                return false;
+            }
             let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
             matches!(scheme.as_str(), "http" | "https" | "about" | "blob" | "data") || (files && scheme == "file")
         })
